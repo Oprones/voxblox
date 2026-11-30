@@ -1,0 +1,44 @@
+name: Benchmarks
+
+on:
+  pull_request:
+    branches: [ros2-humble]
+  push:
+    branches: [ros2-humble]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    name: "Voxblox TSDF/ESDF Google Benchmark (Humble Release)"
+    runs-on: ubuntu-22.04
+    container:
+      image: ros:humble-ros-base
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          path: src/voxblox
+      - name: Checkout Oprones/minkindr (feature/ros2-humble)
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          repository: Oprones/minkindr
+          ref: feature/ros2-humble
+          path: src/minkindr
+      - name: Install deps
+        shell: bash
+        run: |
+          apt-get update && apt-get install -y \
+            libeigen3-dev libgoogle-glog-dev libgflags-dev \
+            libprotobuf-dev protobuf-compiler ros-humble-ament-cmake-google-benchmark
+      - name: Build (Release) & run Voxblox benchmarks
+        shell: bash
+        run: |
+          source /opt/ros/humble/setup.bash
+          colcon build --packages-select minkindr voxblox --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          ./src/voxblox/scripts/run_benchmarks.sh bench_voxblox.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voxblox-benchmark-json
+          path: bench_voxblox.json

@@ -14,6 +14,8 @@
   <depend>libgflags-dev</depend>
   <depend>protobuf-dev</depend>
 
+  <test_depend>ament_cmake_google_benchmark</test_depend>
+
   <export>
     <build_type>ament_cmake</build_type>
   </export>

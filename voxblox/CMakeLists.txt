@@ -81,4 +81,14 @@ install(FILES ${PROTO_HDRS}
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
 ament_export_include_directories(include)
 ament_export_dependencies(Eigen3 minkindr Protobuf glog gflags)
+if(BUILD_TESTING)
+  find_package(ament_cmake_google_benchmark QUIET)
+  if(ament_cmake_google_benchmark_FOUND)
+    ament_add_google_benchmark(bench_tsdf_esdf
+      benchmark/bench_tsdf_esdf.cpp
+    )
+    target_link_libraries(bench_tsdf_esdf ${PROJECT_NAME})
+  endif()
+endif()
+
 ament_package()

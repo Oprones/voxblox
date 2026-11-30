@@ -1,0 +1,8 @@
+{
+  "suite": "voxblox",
+  "budgets": {
+    "BM_MergedTsdfIntegrate_ScanSweep/10000": { "max_mean_ms": 50.0 },
+    "BM_FastTsdfIntegrate_ScanSweep/10000": { "max_mean_ms": 30.0 },
+    "BM_EsdfIncrementalUpdate": { "max_mean_ms": 100.0 }
+  }
+}
