@@ -21,24 +21,23 @@ find_package(minkindr_conversions REQUIRED)
 
 add_definitions(-std=c++17 -Wall -Wextra)
 
-add_executable(tsdf_server
-  src/tsdf_server_node.cc
+add_library(${PROJECT_NAME} SHARED
   src/tsdf_server.cc
   src/transformer.cc
 )
 
-target_include_directories(tsdf_server PUBLIC
+target_include_directories(${PROJECT_NAME} PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>
 )
 
-target_link_libraries(tsdf_server
+target_link_libraries(${PROJECT_NAME}
   voxblox::voxblox
   minkindr_conversions::minkindr_conversions
   gflags
 )
 
-ament_target_dependencies(tsdf_server
+ament_target_dependencies(${PROJECT_NAME}
   rclcpp
   voxblox_msgs
   tf2_ros
@@ -54,8 +53,23 @@ ament_target_dependencies(tsdf_server
   minkindr_conversions
 )
 
+add_executable(tsdf_server
+  src/tsdf_server_node.cc
+)
+
+target_link_libraries(tsdf_server
+  ${PROJECT_NAME}
+)
+
 install(DIRECTORY include/
-  DESTINATION include/${PROJECT_NAME}
+  DESTINATION include
+)
+
+install(TARGETS ${PROJECT_NAME}
+  EXPORT export_${PROJECT_NAME}
+  ARCHIVE DESTINATION lib
+  LIBRARY DESTINATION lib
+  RUNTIME DESTINATION bin
 )
 
 install(TARGETS tsdf_server
@@ -64,6 +78,26 @@ install(TARGETS tsdf_server
 
 install(DIRECTORY launch/
   DESTINATION share/${PROJECT_NAME}/launch
+)
+
+ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
+ament_export_include_directories(include)
+ament_export_libraries(${PROJECT_NAME})
+ament_export_dependencies(
+  voxblox
+  voxblox_msgs
+  rclcpp
+  tf2_ros
+  tf2_eigen
+  pcl_ros
+  pcl_conversions
+  image_transport
+  std_msgs
+  sensor_msgs
+  geometry_msgs
+  visualization_msgs
+  std_srvs
+  minkindr_conversions
 )
 
 ament_package()
