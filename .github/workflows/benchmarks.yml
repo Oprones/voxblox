@@ -1,0 +1,80 @@
+name: Benchmarks
+
+on:
+  pull_request:
+    branches: [ros2-humble]
+  push:
+    branches: [ros2-humble]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  gate:
+    name: Check [skip benchmark]
+    runs-on: ubuntu-latest
+    outputs:
+      skip: ${{ steps.check.outputs.skip }}
+    steps:
+      - name: Check PR metadata & commit message
+        id: check
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          HEAD_MSG: ${{ github.event.head_commit.message }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          TEXT="$PR_TITLE $PR_BODY $HEAD_MSG"
+          if [ -n "$PR_NUMBER" ]; then
+            LAST_COMMIT_MSG=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/commits" --jq '.[-1].commit.message' 2>/dev/null || true)
+            TEXT="$TEXT $LAST_COMMIT_MSG"
+          fi
+          if printf '%s' "$TEXT" | grep -Eiq '\[skip[- ]bench(mark)?\]' || printf '%s' "$PR_LABELS" | grep -Eiq '(^|,)skip-bench(mark)?(,|$)'; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "Benchmarks skipped via [skip benchmark] / skip-benchmark label." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  benchmark:
+    needs: gate
+    if: needs.gate.outputs.skip != 'true'
+    name: "Voxblox TSDF/ESDF Google Benchmark (Humble Release)"
+    runs-on: ubuntu-22.04
+    container:
+      image: ros:humble-ros-base
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          path: src/voxblox
+      - name: Checkout Oprones/minkindr (feature/ros2-humble)
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          repository: Oprones/minkindr
+          ref: feature/ros2-humble
+          path: src/minkindr
+      - name: Install deps
+        shell: bash
+        run: |
+          apt-get update && apt-get install -y \
+            libeigen3-dev libgoogle-glog-dev libgflags-dev \
+            libprotobuf-dev protobuf-compiler ros-humble-ament-cmake-google-benchmark
+      - name: Build (Release) & run Voxblox benchmarks
+        shell: bash
+        run: |
+          source /opt/ros/humble/setup.bash
+          colcon build --packages-select minkindr voxblox --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          ./src/voxblox/scripts/run_benchmarks.sh bench_voxblox.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voxblox-benchmark-json
+          path: bench_voxblox.json

@@ -68,7 +68,6 @@ inline TsdfMap::Config getTsdfMapConfigFromRosParam(
 
   tsdf_config.tsdf_voxel_size = static_cast<FloatingPoint>(voxel_size);
   tsdf_config.tsdf_voxels_per_side = voxels_per_side;
-
   return tsdf_config;
 }
 
@@ -94,7 +93,6 @@ inline ICP::Config getICPConfigFromRosParam(const NodeHandle& nh_private) {
 inline TsdfIntegratorBase::Config getTsdfIntegratorConfigFromRosParam(
     const NodeHandle& nh_private) {
   TsdfIntegratorBase::Config integrator_config;
-
   integrator_config.voxel_carving_enabled = true;
 
   const TsdfMap::Config tsdf_config = getTsdfMapConfigFromRosParam(nh_private);
@@ -150,20 +148,17 @@ inline TsdfIntegratorBase::Config getTsdfIntegratorConfigFromRosParam(
 inline EsdfMap::Config getEsdfMapConfigFromRosParam(
     const NodeHandle& nh_private) {
   EsdfMap::Config esdf_config;
-
-  const TsdfMap::Config tsdf_config = getTsdfMapConfigFromRosParam(nh_private);
+  const TsdfMap::Config tsdf_config = getTsdfMapConfigFromRosParam(node);
   esdf_config.esdf_voxel_size = tsdf_config.tsdf_voxel_size;
   esdf_config.esdf_voxels_per_side = tsdf_config.tsdf_voxels_per_side;
-
   return esdf_config;
 }
 
 inline EsdfIntegrator::Config getEsdfIntegratorConfigFromRosParam(
     const NodeHandle& nh_private) {
   EsdfIntegrator::Config esdf_integrator_config;
-
   TsdfIntegratorBase::Config tsdf_integrator_config =
-      getTsdfIntegratorConfigFromRosParam(nh_private);
+      getTsdfIntegratorConfigFromRosParam(node);
 
   esdf_integrator_config.min_distance_m =
       tsdf_integrator_config.default_truncation_distance / 2.0;
@@ -190,7 +185,6 @@ inline EsdfIntegrator::Config getEsdfIntegratorConfigFromRosParam(
     esdf_integrator_config.default_distance_m =
         esdf_integrator_config.max_distance_m;
   }
-
   return esdf_integrator_config;
 }
 

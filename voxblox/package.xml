@@ -1,8 +1,10 @@
 <?xml version="1.0"?>
 <package format="3">
   <name>voxblox</name>
-  <version>0.0.0</version>
-  <description>Voxblox</description>
+  <version>2.0.0</version>
+  <description>Voxblox core TSDF/ESDF mapping library with esdf_colorization (ROS 2 Humble)</description>
+  <maintainer email="suhan.park@oprones.com">Suhan Park</maintainer>
+  <license>BSD-3-Clause</license>
 
   <author email="helen.oleynikova@mavt.ethz.ch">Helen Oleynikova</author>
   <author email="marius.fehr@mavt.ethz.ch">Marius Fehr</author>
@@ -24,4 +26,7 @@
   <depend>minkindr</depend>
   <depend>eigen3_cmake_module</depend>
 
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
 </package>

@@ -1,4 +1,5 @@
 #include "voxblox_ros/transformer.h"
+#include "voxblox_ros/ros_params.h"
 
 // #include <tf2_eigen/tf2_eigen.h>
 // #include <tf2_geometry_msgs/tf2_geometry_msgs.h>
@@ -125,12 +126,10 @@ bool Transformer::lookupTransform(const std::string& from_frame,
   CHECK_NOTNULL(transform);
   if (use_tf_transforms_) {
     return lookupTransformTf(from_frame, to_frame, timestamp, transform);
-  } else {
-    return lookupTransformQueue(timestamp, transform);
   }
+  return lookupTransformQueue(timestamp, transform);
 }
 
-// Stolen from octomap_manager
 bool Transformer::lookupTransformTf(const std::string& from_frame,
                                     const std::string& to_frame,
                                     const Time& timestamp,
@@ -152,6 +151,7 @@ bool Transformer::lookupTransformTf(const std::string& from_frame,
     return false;
   }
 
+  geometry_msgs::msg::TransformStamped tf_transform;
   try {
     tf_transform = tf_buffer_->lookupTransform(to_frame, from_frame_modified, time_to_lookup);
   } catch (const tf2::TransformException& ex) {  // NOLINT
@@ -174,7 +174,7 @@ bool Transformer::lookupTransformQueue(const Time& timestamp,
         << " as transform queue is empty.");
     return false;
   }
-  // Try to match the transforms in the queue.
+
   bool match_found = false;
   std::deque<TransformStampedMsg>::iterator it =
       transform_queue_.begin();
@@ -197,13 +197,10 @@ bool Transformer::lookupTransformQueue(const Time& timestamp,
     }
   }
 
-  // Match found basically means an exact match.
   Transformation T_G_D;
   if (match_found) {
     tf2::transformMsgToKindr(it->transform, &T_G_D);
   } else {
-    // If we think we have an inexact match, have to check that we're still
-    // within bounds and interpolate.
     if (it == transform_queue_.begin() || it == transform_queue_.end()) {
       rclcpp::Time front_time(transform_queue_.front().header.stamp.sec, 
                               transform_queue_.front().header.stamp.nanosec);
@@ -215,8 +212,6 @@ bool Transformer::lookupTransformQueue(const Time& timestamp,
           << " back: " << back_time.seconds());
       return false;
     }
-    // Newest should be 1 past the requested timestamp, oldest should be one
-    // before the requested timestamp.
     Transformation T_G_D_newest;
     tf2::transformMsgToKindr(it->transform, &T_G_D_newest);
     rclcpp::Time newest_time(it->header.stamp.sec, it->header.stamp.nanosec);
@@ -228,7 +223,6 @@ bool Transformer::lookupTransformQueue(const Time& timestamp,
     rclcpp::Time oldest_time(it->header.stamp.sec, it->header.stamp.nanosec);
     int64_t offset_oldest_ns = (timestamp - oldest_time).nanoseconds();
 
-    // Interpolate between the two transformations using the exponential map.
     FloatingPoint t_diff_ratio =
         static_cast<FloatingPoint>(offset_oldest_ns) /
         static_cast<FloatingPoint>(offset_newest_ns + offset_oldest_ns);
@@ -238,13 +232,7 @@ bool Transformer::lookupTransformQueue(const Time& timestamp,
     T_G_D = T_G_D_oldest * Transformation::exp(t_diff_ratio * diff_vector);
   }
 
-  // If we have a static transform, apply it too.
-  // Transform should actually be T_G_C. So need to take it through the full
-  // chain.
   *transform = T_G_D * T_B_D_.inverse() * T_B_C_;
-
-  // And also clear the queue up to this point. This leaves the current
-  // message in place.
   transform_queue_.erase(transform_queue_.begin(), it);
   return true;
 }
