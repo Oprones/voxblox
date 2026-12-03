@@ -7,12 +7,6 @@
 #include <pcl/point_cloud.h>
 #include <pcl/point_types.h>
 #include <pcl_conversions/pcl_conversions.h>
-#include <rclcpp/rclcpp.hpp>
-#include <sensor_msgs/msg/point_cloud2.hpp>
-#include <std_srvs/srv/empty.hpp>
-#include <tf2_ros/transform_broadcaster.h>
-#include <visualization_msgs/msg/marker_array.hpp>
-
 #include <memory>
 #include <queue>
 #include <string>
@@ -24,13 +18,11 @@
 #include <voxblox/io/mesh_ply.h>
 #include <voxblox/mesh/mesh_integrator.h>
 #include <voxblox/utils/color_maps.h>
-#include <voxblox_msgs/msg/layer.hpp>
-#include <voxblox_msgs/msg/mesh.hpp>
-#include <voxblox_msgs/srv/file_path.hpp>
 
 #include "voxblox_ros/mesh_vis.h"
 #include "voxblox_ros/ptcloud_vis.h"
 #include "voxblox_ros/transformer.h"
+#include "voxblox_ros/ros_interface.hpp"
 
 namespace voxblox {
 
@@ -40,21 +32,24 @@ class TsdfServer {
  public:
   EIGEN_MAKE_ALIGNED_OPERATOR_NEW
 
-  explicit TsdfServer(rclcpp::Node* node);
-  TsdfServer(rclcpp::Node* node, const TsdfMap::Config& config,
+  TsdfServer(NodeHandle& nh, NodeHandle& nh_private);
+  TsdfServer(NodeHandle& nh, NodeHandle& nh_private,
+             const TsdfMap::Config& config,
              const TsdfIntegratorBase::Config& integrator_config,
              const MeshIntegratorConfig& mesh_config);
-  virtual ~TsdfServer() = default;
+  virtual ~TsdfServer() {}
 
-  void getServerConfigFromRosParam(rclcpp::Node* node);
+  void getServerConfigFromRosParam(NodeHandle& nh_private);
+
+  void insertPointcloud(const PointCloud2Msg::ConstSharedPtr& pointcloud);
 
   void insertPointcloud(
       const sensor_msgs::msg::PointCloud2::SharedPtr pointcloud);
   void insertFreespacePointcloud(
-      const sensor_msgs::msg::PointCloud2::SharedPtr pointcloud);
+      PointCloud2Msg::ConstSharedPtr pointcloud);
 
   virtual void processPointCloudMessageAndInsert(
-      const sensor_msgs::msg::PointCloud2::SharedPtr& pointcloud_msg,
+      const PointCloud2Msg::ConstSharedPtr& pointcloud_msg,
       const Transformation& T_G_C, const bool is_freespace_pointcloud);
 
   void integratePointcloud(const Transformation& T_G_C,
@@ -74,24 +69,19 @@ class TsdfServer {
   virtual bool saveMap(const std::string& file_path);
   virtual bool loadMap(const std::string& file_path);
 
-  void clearMapCallback(
-      const std::shared_ptr<std_srvs::srv::Empty::Request> request,
-      std::shared_ptr<std_srvs::srv::Empty::Response> response);
-  void saveMapCallback(
-      const std::shared_ptr<voxblox_msgs::srv::FilePath::Request> request,
-      std::shared_ptr<voxblox_msgs::srv::FilePath::Response> response);
-  void loadMapCallback(
-      const std::shared_ptr<voxblox_msgs::srv::FilePath::Request> request,
-      std::shared_ptr<voxblox_msgs::srv::FilePath::Response> response);
-  void generateMeshCallback(
-      const std::shared_ptr<std_srvs::srv::Empty::Request> request,
-      std::shared_ptr<std_srvs::srv::Empty::Response> response);
-  void publishPointcloudsCallback(
-      const std::shared_ptr<std_srvs::srv::Empty::Request> request,
-      std::shared_ptr<std_srvs::srv::Empty::Response> response);
-  void publishTsdfMapCallback(
-      const std::shared_ptr<std_srvs::srv::Empty::Request> request,
-      std::shared_ptr<std_srvs::srv::Empty::Response> response);
+  bool clearMapCallback(EmptySrv::Request::SharedPtr request,           // NOLINT
+                        EmptySrv::Response::SharedPtr response);        // NOLINT
+  bool saveMapCallback(FilePathSrv::Request::SharedPtr request,     // NOLINT
+                       FilePathSrv::Response::SharedPtr response);  // NOLINT
+  bool loadMapCallback(FilePathSrv::Request::SharedPtr request,     // NOLINT
+                       FilePathSrv::Response::SharedPtr response);  // NOLINT
+  bool generateMeshCallback(EmptySrv::Request::SharedPtr request,       // NOLINT
+                            EmptySrv::Response::SharedPtr response);    // NOLINT
+  bool publishPointcloudsCallback(
+      EmptySrv::Request::SharedPtr request,                             // NOLINT
+      EmptySrv::Response::SharedPtr response);                          // NOLINT
+  bool publishTsdfMapCallback(EmptySrv::Request::SharedPtr request,     // NOLINT
+                              EmptySrv::Response::SharedPtr response);  // NOLINT
 
   void updateMeshEvent();
   void publishMapEvent();
@@ -113,46 +103,49 @@ class TsdfServer {
 
   virtual void clear();
 
-  void tsdfMapCallback(const voxblox_msgs::msg::Layer::SharedPtr layer_msg);
+  /// Overwrites the layer with what's coming from the topic!
+  void tsdfMapCallback(LayerMsg::ConstSharedPtr layer_msg);
 
  protected:
   bool getNextPointcloudFromQueue(
-      std::queue<sensor_msgs::msg::PointCloud2::SharedPtr>* queue,
-      sensor_msgs::msg::PointCloud2::SharedPtr* pointcloud_msg,
-      Transformation* T_G_C);
+      std::queue<PointCloud2Msg::ConstSharedPtr>* queue,
+      PointCloud2Msg::ConstSharedPtr* pointcloud_msg, Transformation* T_G_C);
 
-  rclcpp::Node* node_;
+  NodeHandle& nh_;
+  NodeHandle& nh_private_;
 
-  rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr
-      pointcloud_sub_;
-  rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr
-      freespace_pointcloud_sub_;
+  /// Data subscribers.
+  Subscriber<PointCloud2Msg> pointcloud_sub_;
+  Subscriber<PointCloud2Msg> freespace_pointcloud_sub_;
 
-  rclcpp::Publisher<voxblox_msgs::msg::Mesh>::SharedPtr mesh_pub_;
-  rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr
-      tsdf_pointcloud_pub_;
-  rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr
-      surface_pointcloud_pub_;
-  rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr tsdf_slice_pub_;
-  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
-      occupancy_marker_pub_;
-  rclcpp::Publisher<geometry_msgs::msg::TransformStamped>::SharedPtr
-      icp_transform_pub_;
+  /// Publish markers for visualization.
+  Publisher<MeshMsg> mesh_pub_;
+  Publisher<PointCloud2Msg> tsdf_pointcloud_pub_;
+  Publisher<PointCloud2Msg> surface_pointcloud_pub_;
+  Publisher<PointCloud2Msg> tsdf_slice_pub_;
+  Publisher<MarkerArrayMsg> occupancy_marker_pub_;
+  Publisher<TransformStampedMsg> icp_transform_pub_;
 
-  rclcpp::Publisher<voxblox_msgs::msg::Layer>::SharedPtr tsdf_map_pub_;
-  rclcpp::Subscription<voxblox_msgs::msg::Layer>::SharedPtr tsdf_map_sub_;
+  /// Publish the complete map for other nodes to consume.
+  Publisher<LayerMsg> tsdf_map_pub_;
 
-  rclcpp::Service<std_srvs::srv::Empty>::SharedPtr generate_mesh_srv_;
-  rclcpp::Service<std_srvs::srv::Empty>::SharedPtr clear_map_srv_;
-  rclcpp::Service<voxblox_msgs::srv::FilePath>::SharedPtr save_map_srv_;
-  rclcpp::Service<voxblox_msgs::srv::FilePath>::SharedPtr load_map_srv_;
-  rclcpp::Service<std_srvs::srv::Empty>::SharedPtr publish_pointclouds_srv_;
-  rclcpp::Service<std_srvs::srv::Empty>::SharedPtr publish_tsdf_map_srv_;
+  /// Subscriber to subscribe to another node generating the map.
+  Subscriber<LayerMsg> tsdf_map_sub_;
 
-  std::unique_ptr<tf2_ros::TransformBroadcaster> tf_broadcaster_;
+  // Services.
+  Service<EmptySrv> generate_mesh_srv_;
+  Service<EmptySrv> clear_map_srv_;
+  Service<FilePathSrv> save_map_srv_;
+  Service<FilePathSrv> load_map_srv_;
+  Service<EmptySrv> publish_pointclouds_srv_;
+  Service<EmptySrv> publish_tsdf_map_srv_;
 
-  rclcpp::TimerBase::SharedPtr update_mesh_timer_;
-  rclcpp::TimerBase::SharedPtr publish_map_timer_;
+  /// Tools for broadcasting TFs.
+  TransformBroadcaster tf_broadcaster_;
+
+  // Timers.
+  TimerBase update_mesh_timer_;
+  TimerBase publish_map_timer_;
 
   bool verbose_;
   std::string world_frame_;
@@ -167,6 +160,10 @@ class TsdfServer {
   std::shared_ptr<ColorMap> color_map_;
   rclcpp::Duration min_time_between_msgs_;
 
+  /// Will throttle to this message rate.
+  Duration min_time_between_msgs_;
+
+  /// What output information to publish
   bool publish_pointclouds_on_update_;
   bool publish_slices_;
   bool publish_pointclouds_;
@@ -185,15 +182,22 @@ class TsdfServer {
 
   std::shared_ptr<MeshLayer> mesh_layer_;
   std::unique_ptr<MeshIntegrator<TsdfVoxel>> mesh_integrator_;
-  voxblox_msgs::msg::Mesh cached_mesh_msg_;
+  /// Optionally cached mesh message.
+  MeshMsg cached_mesh_msg_;
 
   Transformer transformer_;
-  std::queue<sensor_msgs::msg::PointCloud2::SharedPtr> pointcloud_queue_;
-  std::queue<sensor_msgs::msg::PointCloud2::SharedPtr>
-      freespace_pointcloud_queue_;
+  /**
+   * Queue of incoming pointclouds, in case the transforms can't be immediately
+   * resolved.
+   */
+  std::queue<PointCloud2Msg::ConstSharedPtr> pointcloud_queue_;
+  std::queue<PointCloud2Msg::ConstSharedPtr> freespace_pointcloud_queue_;
 
-  rclcpp::Time last_msg_time_ptcloud_;
-  rclcpp::Time last_msg_time_freespace_ptcloud_;
+  // Last message times for throttling input.
+  Time last_msg_time_ptcloud_;
+  Time last_msg_time_freespace_ptcloud_;
+
+  /// Current transform corrections from ICP.
   Transformation icp_corrected_transform_;
 };
 
