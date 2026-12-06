@@ -1,10 +1,8 @@
 <?xml version="1.0"?>
 <package format="3">
   <name>voxblox_ros</name>
-  <version>2.0.0</version>
-  <description>ROS 2 Humble interface for Voxblox (TsdfServer, EsdfServer, Transformer)</description>
-  <maintainer email="suhan.park@oprones.com">Suhan Park</maintainer>
-  <license>BSD-3-Clause</license>
+  <version>0.0.0</version>
+  <description>Voxblox ROS interface</description>
 
   <author email="helen.oleynikova@mavt.ethz.ch">Helen Oleynikova</author>
   <author email="marius.fehr@mavt.ethz.ch">Marius Fehr</author>

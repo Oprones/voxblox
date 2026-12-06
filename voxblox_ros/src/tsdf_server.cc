@@ -1,7 +1,7 @@
 #include "voxblox_ros/conversions.h"
 #include "voxblox_ros/ros_params.h"
 
-#include <chrono>
+#include "voxblox_ros/tsdf_server.h"
 
 namespace voxblox {
 
@@ -16,8 +16,8 @@ TsdfServer::TsdfServer(NodeHandle& nh,
                        const TsdfMap::Config& config,
                        const TsdfIntegratorBase::Config& integrator_config,
                        const MeshIntegratorConfig& mesh_config)
-    : node_(CHECK_NOTNULL(node)),
-      tf_broadcaster_(std::make_unique<tf2_ros::TransformBroadcaster>(node_)),
+    : nh_(nh),
+      nh_private_(nh_private),
       verbose_(true),
       world_frame_("world"),
       icp_corrected_frame_("icp_corrected"),
@@ -26,7 +26,6 @@ TsdfServer::TsdfServer(NodeHandle& nh,
       slice_level_(0.5),
       use_freespace_pointcloud_(false),
       color_map_(new RainbowColorMap()),
-      min_time_between_msgs_(0, 0),
       publish_pointclouds_on_update_(false),
       publish_slices_(false),
       publish_pointclouds_(false),
@@ -34,7 +33,7 @@ TsdfServer::TsdfServer(NodeHandle& nh,
       cache_mesh_(false),
       enable_icp_(false),
       accumulate_icp_corrections_(true),
-      occupancy_min_distance_voxel_size_factor_(1.0f),
+      occupancy_min_distance_voxel_size_factor_(1.0),
       pointcloud_queue_size_(1),
       num_subscribers_tsdf_map_(0),
       min_time_between_msgs_(rclcpp::Duration::from_seconds(0.0)), 
@@ -92,17 +91,18 @@ TsdfServer::TsdfServer(NodeHandle& nh,
                       pose_corrected_frame_);
   }
 
+  // Initialize TSDF Map and integrator.
   tsdf_map_.reset(new TsdfMap(config));
 
   std::string method("merged");
-  method = nh_private->declare_parameter("method", method);
+  method = declareOrGetParam(nh_private, "method", method);
   if (method.compare("simple") == 0) {
     tsdf_integrator_.reset(new SimpleTsdfIntegrator(
         integrator_config, tsdf_map_->getTsdfLayerPtr()));
-  } else if (method == "merged") {
+  } else if (method.compare("merged") == 0) {
     tsdf_integrator_.reset(new MergedTsdfIntegrator(
         integrator_config, tsdf_map_->getTsdfLayerPtr()));
-  } else if (method == "fast") {
+  } else if (method.compare("fast") == 0) {
     tsdf_integrator_.reset(new FastTsdfIntegrator(
         integrator_config, tsdf_map_->getTsdfLayerPtr()));
   } else {
@@ -111,6 +111,7 @@ TsdfServer::TsdfServer(NodeHandle& nh,
   }
 
   mesh_layer_.reset(new MeshLayer(tsdf_map_->block_size()));
+
   mesh_integrator_.reset(new MeshIntegrator<TsdfVoxel>(
       mesh_config, tsdf_map_->getTsdfLayerPtr(), mesh_layer_.get()));
 
@@ -232,25 +233,25 @@ TsdfServer::TsdfServer(NodeHandle& nh,
 
 void TsdfServer::getServerConfigFromRosParam(NodeHandle& nh_private) {
   // Declare all parameters with default values first
-  nh_private->declare_parameter("min_time_between_msgs_sec", 0.0);
-  nh_private->declare_parameter("max_block_distance_from_body", max_block_distance_from_body_);
-  nh_private->declare_parameter("slice_level", slice_level_);
-  nh_private->declare_parameter("world_frame", world_frame_);
-  nh_private->declare_parameter("publish_pointclouds_on_update", publish_pointclouds_on_update_);
-  nh_private->declare_parameter("publish_slices", publish_slices_);
-  nh_private->declare_parameter("publish_pointclouds", publish_pointclouds_);
-  nh_private->declare_parameter("publish_tsdf_map", publish_tsdf_map_);
-  nh_private->declare_parameter("use_freespace_pointcloud", use_freespace_pointcloud_);
-  nh_private->declare_parameter("pointcloud_queue_size", pointcloud_queue_size_);
-  nh_private->declare_parameter("enable_icp", enable_icp_);
-  nh_private->declare_parameter("accumulate_icp_corrections", accumulate_icp_corrections_);
-  nh_private->declare_parameter("occupancy_min_distance_voxel_size_factor", 
+  declareOrGetParam(nh_private, "min_time_between_msgs_sec", 0.0);
+  declareOrGetParam(nh_private, "max_block_distance_from_body", max_block_distance_from_body_);
+  declareOrGetParam(nh_private, "slice_level", slice_level_);
+  declareOrGetParam(nh_private, "world_frame", world_frame_);
+  declareOrGetParam(nh_private, "publish_pointclouds_on_update", publish_pointclouds_on_update_);
+  declareOrGetParam(nh_private, "publish_slices", publish_slices_);
+  declareOrGetParam(nh_private, "publish_pointclouds", publish_pointclouds_);
+  declareOrGetParam(nh_private, "publish_tsdf_map", publish_tsdf_map_);
+  declareOrGetParam(nh_private, "use_freespace_pointcloud", use_freespace_pointcloud_);
+  declareOrGetParam(nh_private, "pointcloud_queue_size", pointcloud_queue_size_);
+  declareOrGetParam(nh_private, "enable_icp", enable_icp_);
+  declareOrGetParam(nh_private, "accumulate_icp_corrections", accumulate_icp_corrections_);
+  declareOrGetParam(nh_private, "occupancy_min_distance_voxel_size_factor", 
                                 occupancy_min_distance_voxel_size_factor_);
-  nh_private->declare_parameter("verbose", verbose_);
-  nh_private->declare_parameter("mesh_filename", mesh_filename_);
-  nh_private->declare_parameter("color_mode", std::string(""));
-  nh_private->declare_parameter("intensity_colormap", std::string("rainbow"));
-  nh_private->declare_parameter("intensity_max_value", kDefaultMaxIntensity);
+  declareOrGetParam(nh_private, "verbose", verbose_);
+  declareOrGetParam(nh_private, "mesh_filename", mesh_filename_);
+  declareOrGetParam(nh_private, "color_mode", std::string(""));
+  declareOrGetParam(nh_private, "intensity_colormap", std::string("rainbow"));
+  declareOrGetParam(nh_private, "intensity_max_value", kDefaultMaxIntensity);
 
   // Now get the parameters
   double min_time_between_msgs_sec = nh_private->get_parameter("min_time_between_msgs_sec").as_double();
@@ -300,6 +301,9 @@ void TsdfServer::getServerConfigFromRosParam(NodeHandle& nh_private) {
 void TsdfServer::processPointCloudMessageAndInsert(
     const PointCloud2Msg::ConstSharedPtr& pointcloud_msg,
     const Transformation& T_G_C, const bool is_freespace_pointcloud) {
+  // Convert the PCL pointcloud into our awesome format.
+
+  // Horrible hack fix to fix color parsing colors in PCL.
   bool color_pointcloud = false;
   bool has_intensity = false;
   for (size_t d = 0; d < pointcloud_msg->fields.size(); ++d) {
@@ -307,7 +311,7 @@ void TsdfServer::processPointCloudMessageAndInsert(
       // THIS IS THE BAD PART THAT SHOULD BE CHANGED
       // pointcloud_msg->fields[d].datatype = sensor_msgs::PointField::FLOAT32;
       color_pointcloud = true;
-    } else if (pointcloud_msg->fields[d].name == "intensity") {
+    } else if (pointcloud_msg->fields[d].name == std::string("intensity")) {
       has_intensity = true;
     }
   }
@@ -316,16 +320,20 @@ void TsdfServer::processPointCloudMessageAndInsert(
   Colors colors;
   timing::Timer ptcloud_timer("ptcloud_preprocess");
 
+  // Convert differently depending on RGB or I type.
   if (color_pointcloud) {
     pcl::PointCloud<pcl::PointXYZRGB> pointcloud_pcl;
+    // pointcloud_pcl is modified below:
     pcl::fromROSMsg(*pointcloud_msg, pointcloud_pcl);
     convertPointcloud(pointcloud_pcl, color_map_, &points_C, &colors);
   } else if (has_intensity) {
     pcl::PointCloud<pcl::PointXYZI> pointcloud_pcl;
+    // pointcloud_pcl is modified below:
     pcl::fromROSMsg(*pointcloud_msg, pointcloud_pcl);
     convertPointcloud(pointcloud_pcl, color_map_, &points_C, &colors);
   } else {
     pcl::PointCloud<pcl::PointXYZ> pointcloud_pcl;
+    // pointcloud_pcl is modified below:
     pcl::fromROSMsg(*pointcloud_msg, pointcloud_pcl);
     convertPointcloud(pointcloud_pcl, color_map_, &points_C, &colors);
   }
@@ -337,6 +345,7 @@ void TsdfServer::processPointCloudMessageAndInsert(
     if (!accumulate_icp_corrections_) {
       icp_corrected_transform_.setIdentity();
     }
+    static Transformation T_offset;
     const size_t num_icp_updates =
         icp_->runICP(tsdf_map_->getTsdfLayer(), points_C,
                      icp_corrected_transform_ * T_G_C, &T_G_C_refined);
@@ -348,6 +357,8 @@ void TsdfServer::processPointCloudMessageAndInsert(
     icp_corrected_transform_ = T_G_C_refined * T_G_C.inverse();
 
     if (!icp_->refiningRollPitch()) {
+      // its already removed internally but small floating point errors can
+      // build up if accumulating transforms
       Transformation::Vector6 T_vec = icp_corrected_transform_.log();
       T_vec[3] = 0.0;
       T_vec[4] = 0.0;
@@ -396,9 +407,11 @@ void TsdfServer::processPointCloudMessageAndInsert(
                                 max_block_distance_from_body_);
   block_remove_timer.Stop();
 
+  // Callback for inheriting classes.
   newPoseCallback(T_G_C);
 }
 
+// Checks if we can get the next message from queue.
 bool TsdfServer::getNextPointcloudFromQueue(
     std::queue<PointCloud2Msg::ConstSharedPtr>* queue,
     PointCloud2Msg::ConstSharedPtr* pointcloud_msg, Transformation* T_G_C) {
@@ -409,8 +422,7 @@ bool TsdfServer::getNextPointcloudFromQueue(
   *pointcloud_msg = queue->front();
   if (transformer_.lookupTransform((*pointcloud_msg)->header.frame_id,
                                    world_frame_,
-                                   rclcpp::Time((*pointcloud_msg)->header.stamp),
-                                   T_G_C)) {
+                                   (*pointcloud_msg)->header.stamp, T_G_C)) {
     queue->pop();
     return true;
   } else {
@@ -449,7 +461,9 @@ void TsdfServer::insertPointcloud(
   bool processed_any = false;
   while (
       getNextPointcloudFromQueue(&pointcloud_queue_, &pointcloud_msg, &T_G_C)) {
-    processPointCloudMessageAndInsert(pointcloud_msg, T_G_C, false);
+    constexpr bool is_freespace_pointcloud = false;
+    processPointCloudMessageAndInsert(pointcloud_msg, T_G_C,
+                                      is_freespace_pointcloud);
     processed_any = true;
   }
 
@@ -487,7 +501,9 @@ void TsdfServer::insertFreespacePointcloud(
   PointCloud2Msg::ConstSharedPtr pointcloud_msg;
   while (getNextPointcloudFromQueue(&freespace_pointcloud_queue_,
                                     &pointcloud_msg, &T_G_C)) {
-    processPointCloudMessageAndInsert(pointcloud_msg, T_G_C, true);
+    constexpr bool is_freespace_pointcloud = true;
+    processPointCloudMessageAndInsert(pointcloud_msg, T_G_C,
+                                      is_freespace_pointcloud);
   }
 }
 
@@ -501,7 +517,9 @@ void TsdfServer::integratePointcloud(const Transformation& T_G_C,
 }
 
 void TsdfServer::publishAllUpdatedTsdfVoxels() {
+  // Create a pointcloud with distance = intensity.
   pcl::PointCloud<pcl::PointXYZI> pointcloud;
+
   createDistancePointcloudFromTsdfLayer(tsdf_map_->getTsdfLayer(), &pointcloud);
 
   pointcloud.header.frame_id = world_frame_;
@@ -513,9 +531,10 @@ void TsdfServer::publishAllUpdatedTsdfVoxels() {
 }
 
 void TsdfServer::publishTsdfSurfacePoints() {
+  // Create a pointcloud with distance = intensity.
   pcl::PointCloud<pcl::PointXYZRGB> pointcloud;
   const float surface_distance_thresh =
-      tsdf_map_->getTsdfLayer().voxel_size() * 0.75f;
+      tsdf_map_->getTsdfLayer().voxel_size() * 0.75;
   createSurfacePointcloudFromTsdfLayer(tsdf_map_->getTsdfLayer(),
                                        surface_distance_thresh, &pointcloud);
 
@@ -539,6 +558,7 @@ void TsdfServer::publishTsdfOccupiedNodes() {
 
 void TsdfServer::publishSlices() {
   pcl::PointCloud<pcl::PointXYZI> pointcloud;
+
   createDistancePointcloudFromTsdfLayerSlice(tsdf_map_->getTsdfLayer(), 2,
                                              slice_level_, &pointcloud);
 
@@ -556,6 +576,9 @@ void TsdfServer::publishMap(bool reset_remote_map) {
   size_t subscribers = tsdf_map_pub_->get_subscription_count();
   if (subscribers > 0) {
     if (num_subscribers_tsdf_map_ < subscribers) {
+      // Always reset the remote map and send all when a new subscriber
+      // subscribes. A bit of overhead for other subscribers, but better than
+      // inconsistent map states.
       reset_remote_map = true;
       RCLCPP_WARN(nh_private_->get_logger(), "New subscriber to tsdf_map_, resetting remote map.");
     }
@@ -574,6 +597,8 @@ void TsdfServer::publishMap(bool reset_remote_map) {
 }
 
 void TsdfServer::publishPointclouds() {
+  // Combined function to publish all possible pointcloud messages -- surface
+  // pointclouds, updated points, and occupied points.
   publishAllUpdatedTsdfVoxels();
   publishTsdfSurfacePoints();
   publishTsdfOccupiedNodes();
@@ -586,8 +611,11 @@ void TsdfServer::updateMesh() {
   if (verbose_) {
     RCLCPP_INFO(nh_private_->get_logger(), "Updating mesh.");
   }
+
   timing::Timer generate_mesh_timer("mesh/update");
-  mesh_integrator_->generateMesh(true, true);
+  constexpr bool only_mesh_updated_blocks = true;
+  constexpr bool clear_updated_flag = true;
+  mesh_integrator_->generateMesh(only_mesh_updated_blocks, clear_updated_flag);
   generate_mesh_timer.Stop();
 
   timing::Timer publish_mesh_timer("mesh/publish");
@@ -600,6 +628,7 @@ void TsdfServer::updateMesh() {
   if (cache_mesh_) {
     cached_mesh_msg_ = mesh_msg;
   }
+
   publish_mesh_timer.Stop();
 
   if (publish_pointclouds_ && !publish_pointclouds_on_update_) {
@@ -609,7 +638,18 @@ void TsdfServer::updateMesh() {
 
 bool TsdfServer::generateMesh() {
   timing::Timer generate_mesh_timer("mesh/generate");
-  mesh_integrator_->generateMesh(false, true);
+  const bool clear_mesh = true;
+  if (clear_mesh) {
+    constexpr bool only_mesh_updated_blocks = false;
+    constexpr bool clear_updated_flag = true;
+    mesh_integrator_->generateMesh(only_mesh_updated_blocks,
+                                   clear_updated_flag);
+  } else {
+    constexpr bool only_mesh_updated_blocks = true;
+    constexpr bool clear_updated_flag = true;
+    mesh_integrator_->generateMesh(only_mesh_updated_blocks,
+                                   clear_updated_flag);
+  }
   generate_mesh_timer.Stop();
 
   timing::Timer publish_mesh_timer("mesh/publish");
@@ -636,14 +676,18 @@ bool TsdfServer::generateMesh() {
 }
 
 bool TsdfServer::saveMap(const std::string& file_path) {
+  // Inheriting classes should add saving other layers to this function.
   return io::SaveLayer(tsdf_map_->getTsdfLayer(), file_path);
 }
 
 bool TsdfServer::loadMap(const std::string& file_path) {
-  constexpr bool kMultipleLayerSupport = true;
+  // Inheriting classes should add other layers to load, as this will only
+  // load
+  // the TSDF layer.
+  constexpr bool kMulitpleLayerSupport = true;
   bool success = io::LoadBlocksFromFile(
       file_path, Layer<TsdfVoxel>::BlockMergingStrategy::kReplace,
-      kMultipleLayerSupport, tsdf_map_->getTsdfLayerPtr());
+      kMulitpleLayerSupport, tsdf_map_->getTsdfLayerPtr());
   if (success) {
     RCLCPP_INFO(nh_private_->get_logger(), "Successfully loaded TSDF layer.");
   }
@@ -654,6 +698,7 @@ bool TsdfServer::clearMapCallback(std_srvs::srv::Empty::Request::SharedPtr /*req
                                   std_srvs::srv::Empty::Response::SharedPtr
                                   /*response*/) {  // NOLINT
   clear();
+  return true;
 }
 
 bool TsdfServer::generateMeshCallback(std_srvs::srv::Empty::Request::SharedPtr /*request*/,
@@ -679,6 +724,7 @@ bool TsdfServer::publishPointcloudsCallback(
     std_srvs::srv::Empty::Request::SharedPtr /*request*/, std_srvs::srv::Empty::Response::SharedPtr
     /*response*/) {  // NOLINT
   publishPointclouds();
+  return true;
 }
 
 bool TsdfServer::publishTsdfMapCallback(std_srvs::srv::Empty::Request::SharedPtr /*request*/,
@@ -699,8 +745,11 @@ void TsdfServer::publishMapEvent() {
 void TsdfServer::clear() {
   tsdf_map_->getTsdfLayerPtr()->removeAllBlocks();
   mesh_layer_->clear();
+
+  // Publish a message to reset the map to all subscribers.
   if (publish_tsdf_map_) {
-    publishMap(true);
+    constexpr bool kResetRemoteMap = true;
+    publishMap(kResetRemoteMap);
   }
 }
 

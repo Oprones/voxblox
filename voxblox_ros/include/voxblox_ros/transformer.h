@@ -9,31 +9,10 @@
 
 namespace voxblox {
 
-inline void transformMsgToKindr(const geometry_msgs::msg::Transform& msg,
-                                Transformation* kindr) {
-  CHECK_NOTNULL(kindr);
-  *kindr = Transformation(
-      Transformation::Rotation(static_cast<FloatingPoint>(msg.rotation.w),
-                               static_cast<FloatingPoint>(msg.rotation.x),
-                               static_cast<FloatingPoint>(msg.rotation.y),
-                               static_cast<FloatingPoint>(msg.rotation.z)),
-      Transformation::Position(static_cast<FloatingPoint>(msg.translation.x),
-                               static_cast<FloatingPoint>(msg.translation.y),
-                               static_cast<FloatingPoint>(msg.translation.z)));
-}
-
-inline void transformKindrToMsg(const Transformation& kindr,
-                                geometry_msgs::msg::Transform* msg) {
-  CHECK_NOTNULL(msg);
-  msg->translation.x = kindr.getPosition().x();
-  msg->translation.y = kindr.getPosition().y();
-  msg->translation.z = kindr.getPosition().z();
-  msg->rotation.w = kindr.getRotation().w();
-  msg->rotation.x = kindr.getRotation().x();
-  msg->rotation.y = kindr.getRotation().y();
-  msg->rotation.z = kindr.getRotation().z();
-}
-
+/**
+ * Class that binds to either the TF tree or resolves transformations from the
+ * ROS parameter server, depending on settings loaded from ROS params.
+ */
 class Transformer {
  public:
   EIGEN_MAKE_ALIGNED_OPERATOR_NEW
@@ -62,9 +41,19 @@ class Transformer {
    * frame.
    */
   std::string world_frame_;
+  /// If set, overwrite sensor frame with this value. If empty, unused.
   std::string sensor_frame_;
+  /**
+   * Whether to use TF transform resolution (true) or fixed transforms from
+   * parameters and transform topics (false).
+   */
   bool use_tf_transforms_;
   int64_t timestamp_tolerance_ns_;
+  /**
+   * B is the body frame of the robot, C is the camera/sensor frame creating
+   * the pointclouds, and D is the 'dynamic' frame; i.e., incoming messages
+   * are assumed to be T_G_D.
+   */
   Transformation T_B_C_;
   Transformation T_B_D_;
   /**
